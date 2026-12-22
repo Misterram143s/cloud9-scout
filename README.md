@@ -57,3 +57,28 @@ python3 -m http.server 8000      # serve locally
 
 No model is used anywhere in the pipeline. That is deliberate: a coach should be able to reproduce
 every number on the screen by hand.
+
+## Tooling: built and run in PyCharm
+
+The hackathon asks for at least one JetBrains tool in the workflow, so this is exactly what was used,
+with nothing dressed up:
+
+- **PyCharm** (2025.3, JetBrains) is installed on the entrant's own Windows laptop. He accepted the
+  User Agreement himself on first launch.
+- The project was opened in PyCharm as a project (`cloud9-scout`), and the test suite was run from
+  PyCharm's own terminal, not from a separate shell.
+- The run in the screenshot: `node --test test/scout.test.mjs`, **10 tests, 10 pass, 0 fail, 689.7 ms**.
+  The prompt in the terminal shows the working directory under his Windows user folder
+  (`C:\Users\Hi\OneDrive\Documents\Downloads\cloud9-scout-main\...`), so it is his machine and his run.
+
+![PyCharm running the suite](docs/pycharm-tooling.jpg)
+
+What PyCharm was and was not used for, plainly: it is the IDE the project is opened and run in, and
+the place the tests are executed and read. The code itself was written by an AI agent under the
+entrant's direction - the scope, the category choice, the data honesty rules and the testing are his,
+and he ran the suite himself to check it. No JetBrains AI feature is claimed here; Junie and the AI
+Assistant were not part of this build, and the README does not pretend otherwise.
+
+## Licence
+
+MIT. See [LICENSE](./LICENSE).
