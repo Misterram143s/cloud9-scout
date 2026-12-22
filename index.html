@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scout Desk - VALORANT utility scouting for coaches</title>
+    <style>
+      :root { --ink:#0f141b; --paper:#ffffff; --line:#e3e7ee; --muted:#5b6472; --accent:#1f6feb; --warm:#e8590c; --cool:#1971c2; }
+      * { box-sizing: border-box; }
+      body { margin:0; font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f6f8fb; }
+      header { background:var(--ink); color:#fff; padding:18px 22px; }
+      header h1 { margin:0; font-size:20px; letter-spacing:.01em; }
+      header p { margin:4px 0 0; color:#a9b6c6; font-size:13px; }
+      .wrap { max-width:1180px; margin:0 auto; padding:20px; display:grid; gap:18px; grid-template-columns: 1fr; }
+      @media (min-width: 960px) { .wrap { grid-template-columns: 320px 1fr; align-items:start; } }
+      .card { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:16px; }
+      .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 12px; }
+      label { display:block; font-size:12px; font-weight:600; margin:10px 0 4px; }
+      select, input[type=file] { width:100%; padding:8px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+      .legend { display:flex; gap:10px; align-items:center; font-size:12px; color:var(--muted); margin-top:8px; }
+      .swatch { width:14px; height:14px; border-radius:3px; display:inline-block; }
+      canvas { width:100%; height:auto; border-radius:10px; background:#0b0f14; display:block; }
+      .insights li { margin:0 0 10px; padding-left:0; list-style:none; }
+      .insights li strong { color:var(--accent); }
+      .mix-row { display:flex; align-items:center; gap:8px; margin:6px 0; font-size:13px; }
+      .bar { height:8px; border-radius:4px; background:var(--accent); }
+      .muted { color:var(--muted); font-size:12px; }
+      .row { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
+      .pill { display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#2a3f9d; margin-left:6px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Scout Desk <span class="pill">VAL/GC tactical scouting</span></h1>
+      <p>Turn an opponent's match export into utility heat, tendency counts and five plain sentences a coach can act on before the next map.</p>
+    </header>
+    <div class="wrap">
+      <aside class="card">
+        <h2>Filters</h2>
+        <label for="team">Side of the data</label>
+        <select id="team">
+          <option value="them">Opponent</option>
+          <option value="us">Us</option>
+          <option value="all">Both</option>
+        </select>
+        <label for="site">Site</label>
+        <select id="site">
+          <option value="all">All sites</option>
+          <option value="A">A</option>
+          <option value="B">B</option>
+          <option value="MID">Mid</option>
+        </select>
+        <label for="type">Utility</label>
+        <select id="type">
+          <option value="all">All utility</option>
+          <option value="trapwire">Trapwire</option>
+          <option value="cage">Cage</option>
+          <option value="smoke">Smoke</option>
+          <option value="flash">Flash</option>
+          <option value="recon">Recon dart</option>
+          <option value="sniper_angle">Sniper angle</option>
+        </select>
+        <label for="file">Load your own export (JSON, GRID-style)</label>
+        <input id="file" type="file" accept="application/json" />
+        <p class="muted" id="source">Sample data: 12 synthetic rounds on Ascent. Every event is invented so the tool runs without a GRID account.</p>
+      </aside>
+
+      <main>
+        <section class="card">
+          <h2>Utility heat <span class="muted" id="heatMeta"></span></h2>
+          <canvas id="heat" width="900" height="600"></canvas>
+          <div class="legend">
+            <span class="swatch" style="background:#1971c2"></span> cold (rare)
+            <span class="swatch" style="background:#f59f00"></span> warm
+            <span class="swatch" style="background:#e03131"></span> hot (their habit)
+            <span class="muted">Each cell counts placements in that part of the map.</span>
+          </div>
+        </section>
+
+        <section class="card" style="margin-top:18px">
+          <h2>What the coach should know</h2>
+          <ul class="insights" id="insights"></ul>
+        </section>
+
+        <section class="card" style="margin-top:18px">
+          <h2>Utility mix</h2>
+          <div id="mix"></div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module">
+      import { buildView } from "./src/scout.js";
+
+      const $ = (id) => document.getElementById(id);
+      let rawMatch = null;
+
+      const canvas = $("heat");
+      const ctx = canvas.getContext("2d");
+
+      function colour(t) {
+        // blue -> amber -> red, t in 0..1
+        if (t <= 0) return null;
+        const stops = [
+          [0, [25, 113, 194]],
+          [0.5, [245, 159, 0]],
+          [1, [224, 49, 49]]
+        ];
+        let a = stops[0], b = stops[stops.length - 1];
+        for (let i = 0; i < stops.length - 1; i++) {
+          if (t >= stops[i][0] && t <= stops[i + 1][0]) { a = stops[i]; b = stops[i + 1]; break; }
+        }
+        const f = (t - a[0]) / (b[0] - a[0] || 1);
+        const c = a[1].map((v, i) => Math.round(v + (b[1][i] - v) * f));
+        return `rgba(${c[0]},${c[1]},${c[2]},${0.35 + 0.65 * t})`;
+      }
+
+      function drawHeat(heat) {
+        const { grid, bins, max } = heat;
+        const cellW = canvas.width / grid;
+        const cellH = canvas.height / grid;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#0b0f14";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        // faint grid
+        ctx.strokeStyle = "rgba(255,255,255,0.06)";
+        for (let i = 1; i < grid; i++) {
+          ctx.beginPath(); ctx.moveTo(i * cellW, 0); ctx.lineTo(i * cellW, canvas.height); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i * cellH); ctx.lineTo(canvas.width, i * cellH); ctx.stroke();
+        }
+        for (let y = 0; y < grid; y++) {
+          for (let x = 0; x < grid; x++) {
+            const c = bins[y][x];
+            if (!c) continue;
+            const t = max ? c / max : 0;
+            ctx.fillStyle = colour(t);
+            ctx.fillRect(x * cellW, y * cellH, cellW, cellH);
+          }
+        }
+        // site labels
+        ctx.fillStyle = "rgba(255,255,255,0.55)";
+        ctx.font = "bold 16px system-ui, sans-serif";
+        ctx.fillText("A", canvas.width * 0.74, canvas.height * 0.3);
+        ctx.fillText("B", canvas.width * 0.26, canvas.height * 0.68);
+        ctx.fillText("MID", canvas.width * 0.48, canvas.height * 0.52);
+      }
+
+      function render() {
+        if (!rawMatch) return;
+        const view = buildView(rawMatch, { team: $("team").value, site: $("site").value, type: $("type").value });
+        drawHeat(view.heat);
+        $("heatMeta").textContent = `${view.heat.total} placements, hottest cell ${view.heat.max}`;
+        $("insights").innerHTML = view.insights.map((line) => `<li>${escapeHtml(line)}</li>`).join("") || "<li>No placements match these filters.</li>";
+        const total = view.mix.rows.reduce((n, r) => n + r.count, 0) || 1;
+        $("mix").innerHTML = view.mix.rows
+          .map((r) => `<div class="mix-row"><span style="width:120px">${escapeHtml(r.label)}</span><span class="bar" style="width:${Math.round((r.count / total) * 100)}%"></span><span class="muted">${r.count}</span></div>`)
+          .join("");
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      }
+
+      for (const id of ["team", "site", "type"]) $(id).addEventListener("change", render);
+
+      $("file").addEventListener("change", async (ev) => {
+        const f = ev.target.files?.[0];
+        if (!f) return;
+        try {
+          rawMatch = JSON.parse(await f.text());
+          $("source").textContent = `Loaded ${f.name}: ${rawMatch.rounds?.length ?? 0} rounds on ${rawMatch.map ?? "unknown map"}.`;
+          render();
+        } catch (err) {
+          $("source").textContent = "That file is not a match export: " + err.message;
+        }
+      });
+
+      const res = await fetch("./data/sample-ascent.json");
+      rawMatch = await res.json();
+      render();
+    </script>
+  </body>
+</html>
